@@ -93,7 +93,7 @@ test('v0.4 DDL-safety: compileFragment emits identical SQL with and without anno
   assert.deepStrictEqual(ann, plain); // semantic keys never reach the DDL
 });
 
-test('v0.6 (annexe A, app-shape-editor rev 4.13): description_i18n accepted, en pivot mandatory, no hash/DDL effect', () => {
+test('v0.6 (annex A, app-shape-editor rev 4.13): description_i18n accepted, mandatory en pivot, no hash/DDL effect', () => {
   const frag = base();
   frag.tables.vehicles.fields.registration.description_i18n = { en: 'Registration plate', fr: 'Plaque' };
   validateFragment(frag); // must not throw

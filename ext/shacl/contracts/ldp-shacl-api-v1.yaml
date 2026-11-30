@@ -1,12 +1,15 @@
-# ldp-shacl-api v1.3 — routes served by ext/shacl, reserved in the core by the A.2 route patch
+# ldp-shacl-api v1.5 — routes served by ext/shacl, reserved in the core by the A.2 route patch
 # (spec app-shape-editor.md rev 4). Read-only publication of compiled SHACL contracts + fragment
 # views; the write path is untouched (SQL-only). v1.1 added the J3 validation endpoints;
-# v1.3 adds (additive) the object registry: tables[] in the index + per-object shapes.
+# v1.3 adds (additive) the object registry: tables[] in the index + per-object shapes;
+# v1.4 adds (additive) rights { read, write } per tables[] entry, computed for the caller;
+# v1.5 adds (additive) CORS read headers on all reserved routes (rev 4.33: a manually-added
+# remote data server reads GET <url>/shapes/ cross-origin; ACAO *, no credentials, OPTIONS → 204).
 apiVersion: fap.facis/contracts/v1
 kind: ExtContracts
 metadata:
   name: ldp-shacl-api
-  version: "1.3"
+  version: "1.5"
 spec:
   routes:
     - method: GET
@@ -14,7 +17,7 @@ spec:
       summary: "SHACL contract of the core model (model.json). Content negotiation: JSON-LD (application/ld+json) by default — workstream 3 (app-ui-editor) fetches with res.json(); Turtle when Accept: text/turtle. JSON-LD form: inline sh:property objects, rdfs:label/sh:name as locale maps, sh:in as string array, sh:targetClass/sh:class as ns# class IRIs. ETag W/\"<sha256 of canonical Turtle>\", If-None-Match → 304. Auth: any authenticated pod user."
     - method: GET
       path: /shapes/
-      summary: "Index of sources (core + packages, all states): { sources: [ { kind, slug, version, state, contract (URL), package, contractUri, fragmentUri, fragmentHash, supersedes, published, tables: [ { table, phys, label (locale map), published, count, fields[] } ] } ] }. tables[] = object registry (workstream 3 rev 8): ALL tables of the model, published or not, with the flag; revoked packages get tables: []. JSON-LD."
+      summary: "Index of sources (core + packages, all states): { sources: [ { kind, slug, version, state, contract (URL), package, contractUri, fragmentUri, fragmentHash, supersedes, published, tables: [ { table, phys, label (locale map), published, internal, count, fields[], rights: { read, write } } ] } ] }. tables[] = object registry (workstream 3 rev 8): ALL tables of the model, published or not, with the flag; revoked packages get tables: []. v1.4 (rev 4.32): each tables[] entry also carries rights { read: boolean, write: boolean } computed FOR THE CALLER via auth.can(container IRI, mode) in the request context (session settings app.base_iri/app.webid/app.role; container IRI by convention: core /<table>/, package /apps/<slug>/<table>/). Two booleans only — no ACL detail, no credential; the authorization decision stays 100% server-side. JSON-LD."
     - method: GET
       path: /shapes/<table>
       summary: "Single object shape of the CORE model: the NodeShape as JSON-LD with reg:published embedded (reg = <base>/ns/reg#). 404 unknown table. Workstream 3 rev 8 — 1 shape = 1 JSON = 1 object type."
@@ -41,3 +44,4 @@ spec:
     - "IRIs computed on the physical PG table name (R1.2); never sh:closed (F2.5)."
     - "Package revoked → contract gone (410) and cache dropped on pg_notify fap_revoked (C2)."
     - "No write endpoint in this ext; no core or E11 behavior modified (C5)."
+    - "v1.5: CORS read on reserved routes — Access-Control-Allow-Origin: * (no credentials), OPTIONS preflight → 204, Access-Control-Expose-Headers: ETag, Link. Response bodies unchanged; the pod's own auth still applies (401 without a token)."

@@ -3,10 +3,10 @@
 //   POST   /admin/apps            → install (one transaction, AC-B1/B2/B8)
 //   DELETE /admin/apps/<slug>     → revocation (AC-B4), If-Match/ETag on the meta record
 //   POST   /admin/model           → hot additive patch of the CORE model (model.json), v1:
-//                                   admin only, If-Match obligatoire, additif-only, une
-//                                   transaction PG, backup + écriture atomique de model.json,
-//                                   contrat republié signé (dsp.contracts) + audit, hot-reload
-//                                   du contrat /shapes sans restart (lib/corepatch.js)
+//                                   admin only, If-Match required, additive-only, one
+//                                   PG transaction, backup + atomic write of model.json,
+//                                   signed republished contract (dsp.contracts) + audit, hot-reload
+//                                   of the /shapes contract without restart (lib/corepatch.js)
 //   GET    /apps/                 → containers of installed packages (any authenticated user)
 //   GET    /apps/<slug>/meta      → package record (version, contract, state) + ETag
 // The LDP containers /apps/<slug>/<table>/ themselves are served by the core PEP via

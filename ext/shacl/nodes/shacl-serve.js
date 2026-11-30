@@ -3,7 +3,9 @@
 // reserved for this ext by the core route patch (A.2):
 //   GET /shapes                     → core model contract (Turtle, JSON-LD admitted) + ETag  (F3.2/F3.4)
 //   GET /shapes/                    → index of all sources (core + packages, all states), each
-//                                     with tables[] = registry of objects (all tables + flag) (F3.6, ws 3 rev 8)
+//                                     with tables[] = registry of objects (all tables + flag), each
+//                                     table carrying rights { read, write } for the caller (F3.6,
+//                                     ws 3 rev 8 + rev 4.32, api v1.4)
 //   GET /shapes/<table>             → single object shape, JSON-LD, reg:published embedded, 404 unknown
 //   GET /fragment                   → core model.json + hash                                 (F3.5)
 //   GET /apps/<slug>/shapes         → package contract (published tables only) + ETag        (F3.2/F3.3)
@@ -15,6 +17,7 @@ const { createPool } = require('./lib/pgpool-lite');
 const { claimsFromRequest } = require('./lib/auth');
 const { createStore } = require('./lib/store');
 const { validate } = require('./lib/validate');
+const { applyCors, isPreflight } = require('./lib/cors');
 
 module.exports = function (RED) {
   function ShaclServeNode(config) {
@@ -42,6 +45,13 @@ module.exports = function (RED) {
       const isPreview = p === '/shacl/preview';
       const isCoreShapes = p === '/shapes' || p === '/shapes/'; // '/shapes' contract, '/shapes/' index
       const isCoreFragment = p === '/fragment';
+      const isReserved = !!(mPkgShapes || mPkgShape || mCoreShape || mPkgFragment || mPkgValidate || mTblValidate || isPreview || isCoreShapes || isCoreFragment);
+      if (!isReserved) return next();
+      // rev 4.33 (ldp-shacl-api v1.5): CORS read on the reserved routes — a manually-added remote
+      // data server (data-sources view) reads GET <url>/shapes/ cross-origin. Read-only, no
+      // credentials mode (ACAO *); the pod's own auth still applies (401 without token).
+      applyCors(res);
+      if (isPreflight(req)) return res.status(204).end();
       if (req.method === 'POST' && isPreview) {
         handlePreview(req, res)
           .catch(e => {
@@ -61,7 +71,6 @@ module.exports = function (RED) {
         return;
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return next();
-      if (!mPkgShapes && !mPkgFragment && !isCoreShapes && !isCoreFragment && !mPkgShape && !mCoreShape) return next();
       handle(req, res, { mPkgShapes, mPkgShape, mCoreShape, mPkgFragment, isCoreShapes, isCoreFragment })
         .catch(e => {
           node.error(e.stack || e.message);
@@ -116,7 +125,8 @@ module.exports = function (RED) {
       // GET /shapes/ → source index (F3.6); GET /shapes → core contract (F3.4)
       if (route.isCoreShapes) {
         if (req.path === '/shapes/') {
-          const idx = await store.index(node.baseIri);
+          // rev 4.32 (api v1.4): rights { read, write } per table, computed for the caller
+          const idx = await store.index(node.baseIri, claims);
           return res.status(200).set('Content-Type', 'application/ld+json').json({
             '@context': { ldp: 'http://www.w3.org/ns/ldp#' },
             '@id': node.baseIri + 'shapes/',

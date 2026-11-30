@@ -42,7 +42,7 @@ const CORE = {
   }
 };
 
-// desired model (fragment annexe A, as sent by the editor in body.model)
+// desired model (annex A fragment, as sent by the editor in body.model)
 const NEW = {
   tables: {
     users: {
@@ -137,7 +137,7 @@ test('compileCoreDdl: CREATE TABLE app.<t> with bare names (never store_*), ADD 
   assert.ok(!all.includes('store_'), 'core tables use bare names, not store_*');
   assert.match(all, /ALTER TABLE app\."buildings" ADD COLUMN IF NOT EXISTS "area_m2" numeric/);
   assert.match(all, /ALTER TABLE app\."tickets" ADD COLUMN IF NOT EXISTS "priority" text DEFAULT 'MEDIUM' CHECK \("priority" IN \('LOW',\s*'MEDIUM',\s*'HIGH',\s*'CRITICAL'\)\)/);
-  assert.ok(!/DROP\s+(TABLE|COLUMN)/i.test(all), 'jamais de DROP TABLE/COLUMN');
+  assert.ok(!/DROP\s+(TABLE|COLUMN)/i.test(all), 'never any DROP TABLE/COLUMN');
   // triggers + RLS of the new table (factorized from the core model node)
   assert.match(all, /CREATE TRIGGER versioning AFTER INSERT OR UPDATE ON app\."sites"/);
   assert.match(all, /CREATE POLICY sites_read ON app\."sites" FOR SELECT USING \(auth\.can\(/);

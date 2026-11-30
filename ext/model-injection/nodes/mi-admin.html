@@ -46,11 +46,11 @@ RED.nodes.registerType('fap-ldp-mi-admin', {
       <code>dsp.asset_mapping</code>, initial ACLs, audit) → <code>201</code> + <code>Location: /apps/&lt;slug&gt;/meta</code></li>
     <li><code>DELETE /admin/apps/&lt;slug&gt;</code> → revocation (contract revoked, asset unpublished, PDP cache purge)</li>
     <li><code>POST /admin/model</code> → hot additive patch of the <b>core</b> model.json (v1): admin only,
-      <code>If-Match: "&lt;sha256 of model.json&gt;"</code> required (409 si périmé, 428 si absent),
-      body <code>{ "model": &lt;fragment annexe A&gt; }</code> — additif-only (422 si suppression/modification),
-      une transaction PG (DDL + triggers/RLS/ACL des nouvelles tables + contrat signé <code>dsp.contracts</code> + audit),
-      écriture atomique de model.json (backup <code>.bak</code>, tmp+rename), contrat /shapes rechargé à chaud →
-      <code>200 { hash, contract }</code>. Feature-detect : tout statut ≠ 404 = canal présent.</li>
+      <code>If-Match: "&lt;sha256 of model.json&gt;"</code> required (409 if stale, 428 if absent),
+      body <code>{ "model": &lt;annex A fragment&gt; }</code> — additive-only (422 on drop/modification),
+      one PG transaction (DDL + triggers/RLS/ACL of the new tables + signed contract <code>dsp.contracts</code> + audit),
+      atomic write of model.json (backup <code>.bak</code>, tmp+rename), /shapes contract hot-reloaded →
+      <code>200 { hash, contract }</code>. Feature-detect: any status ≠ 404 = channel present.</li>
     <li><code>GET /apps/</code> and <code>GET /apps/&lt;slug&gt;/meta</code> → read, any authenticated user</li>
   </ul>
   <p>v1: writes = <b>admin</b> role only. JSON-LD <code>dspace:Error</code> errors

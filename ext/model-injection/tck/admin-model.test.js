@@ -33,7 +33,7 @@ const BASE_TABLE = {
   }
 };
 const MODEL_V0 = { base_iri: BASE, tables: { mi_test_core_base: BASE_TABLE } };
-// annexe-A form of the current file (as the editor normalizes it)
+// annex-A form of the current file (as the editor normalizes it)
 const MODEL_V0_A = {
   tables: {
     mi_test_core_base: {
@@ -74,9 +74,9 @@ function ck(name, fn) {
     .catch(e => { fail++; console.log('  not ok -', name, '-', e.message); });
 }
 
-test('POST /admin/model — intégration PG (401/403/405/428/409/422/200, idempotence, ACL, contrat signé, HTTP mock RED)',
+test('POST /admin/model — PG integration (401/403/405/428/409/422/200, idempotence, ACL, signed contract, HTTP mock RED)',
   { skip: !DSN && 'PG_ADMIN_DSN required (postgres://admin:***@localhost:5432/fap)' },
-  async () => { await main(); assert.equal(fail, 0, fail + ' sous-tests en échec'); });
+  async () => { await main(); assert.equal(fail, 0, fail + ' subtests failed'); });
 
 async function main() {
   const pool = new Pool({ connectionString: DSN, max: 3 });
@@ -124,41 +124,41 @@ async function main() {
     assert.equal(r.status, 405);
   });
 
-  await ck('428 — If-Match obligatoire', async () => {
+  await ck('428 — If-Match required', async () => {
     const r = await call({ ifMatch: undefined });
     assert.equal(r.status, 428); assert.equal(r.code, 'PreconditionRequired');
   });
 
-  await ck('409 — If-Match périmé', async () => {
+  await ck('409 — stale If-Match', async () => {
     const r = await call({ ifMatch: '"deadbeef"' });
     assert.equal(r.status, 409); assert.equal(r.code, 'Conflict');
   });
 
-  await ck('422 — validation échouée (type non whitelisté)', async () => {
+  await ck('422 — validation failed (non-whitelisted type)', async () => {
     const bad = JSON.parse(JSON.stringify(MODEL_V1_A));
     bad.tables.mi_test_core_t1.fields.area = { type: 'regclass' };
     const r = await call({ body: { model: bad } });
     assert.equal(r.status, 422); assert.equal(r.code, 'schema_violation');
   });
 
-  await ck('422 — diff non additif (colonne supprimée), rien n applied', async () => {
+  await ck('422 — non-additive diff (dropped column), nothing applied', async () => {
     const drop = JSON.parse(JSON.stringify(MODEL_V1_A));
     delete drop.tables.mi_test_core_base.fields.label;
     const r = await call({ body: { model: drop } });
     assert.equal(r.status, 422); assert.equal(r.code, 'non_additive');
     const col = await q("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema='app' AND table_name='mi_test_core_base' AND column_name='label'");
-    assert.equal(col.rows[0].n, 1, 'no partial DDL: colonne toujours là');
+    assert.equal(col.rows[0].n, 1, 'no partial DDL: column still there');
   });
 
   let hash1, agreement1;
   // sequence: create t1 (v1) → alter base.area (v2) → create t2 with fk (v3) → idempotent replay
-  await ck('200 — create table cœur (v1) : table + triggers + RLS + mapping + ACL façon 102 + contrat signé + audit + fichier atomique', async () => {
+  await ck('200 — create core table (v1): table + triggers + RLS + mapping + ACL per 102 + signed contract + audit + atomic file', async () => {
     const r = await call({ body: { model: MODEL_V1_A } });
     assert.equal(r.status, 200, JSON.stringify(r));
     assert.deepEqual(r.body.contract.creates, ['mi_test_core_t1']);
     assert.deepEqual(r.body.contract.alters, []);
     hash1 = r.body.hash; agreement1 = r.body.contract.agreement_id;
-    assert.ok((await q("SELECT to_regclass('app.mi_test_core_t1')")).rows[0].to_regclass, 'table créée');
+    assert.ok((await q("SELECT to_regclass('app.mi_test_core_t1')")).rows[0].to_regclass, 'table created');
     const trg = await q("SELECT tgname FROM pg_trigger WHERE tgrelid='app.mi_test_core_t1'::regclass AND NOT tgisinternal ORDER BY 1");
     assert.deepEqual(trg.rows.map(r => r.tgname), ['outbox', 'set_updated_at', 'versioning']);
     const pol = await q("SELECT policyname FROM pg_policies WHERE schemaname='app' AND tablename='mi_test_core_t1' ORDER BY 1");
@@ -169,8 +169,8 @@ async function main() {
     const acl = await q("SELECT subject, modes, inherited FROM auth.acl WHERE resource_uri=$1 ORDER BY subject", [BASE + 'mi_test_core_t1/']);
     assert.deepEqual(acl.rows.map(r => r.subject).sort(), ['foaf:Agent', 'role:admin'].sort());
     assert.ok(acl.rows.find(r => r.subject === 'role:admin').modes.includes('control'));
-    assert.ok(acl.rows.every(r => r.inherited === true), 'ACL façon 102: inherited sur le conteneur');
-    // contrat republié signé dans dsp.contracts
+    assert.ok(acl.rows.every(r => r.inherited === true), 'ACL per 102: inherited on the container');
+    // signed republished contract in dsp.contracts
     const c = await q("SELECT asset_uri, assignee_did, state, policy_jsonld FROM dsp.contracts WHERE agreement_id=$1", [agreement1]);
     assert.equal(c.rows[0].state, 'active');
     assert.equal(c.rows[0].asset_uri, BASE);
@@ -179,20 +179,20 @@ async function main() {
     assert.equal(mc.model_hash, hash1);
     assert.equal(mc.previous_model_hash, hash0);
     assert.equal(mc.algorithm, 'sha256');
-    assert.ok(/^[0-9a-f]{64}$/.test(mc.signature), 'signature sha256 présente');
-    assert.ok(mc.contract_hash, 'contrat SHACL recompilé (hash)');
+    assert.ok(/^[0-9a-f]{64}$/.test(mc.signature), 'sha256 signature present');
+    assert.ok(mc.contract_hash, 'SHACL contract recompiled (hash)');
     assert.equal(r.body.contract.signature, mc.signature);
     // audit
     const au = await q("SELECT webid, mode, decision FROM dsp.audit WHERE agreement_id=$1", [agreement1]);
     assert.equal(au.rows.length, 1); assert.equal(au.rows[0].webid, WEBID); assert.equal(au.rows[0].mode, 'control');
-    // écriture atomique : .bak + hash du fichier == hash réponse
-    assert.ok(fs.existsSync(modelPath + '.bak'), 'backup .bak avant écriture');
+    // atomic write: .bak + file hash == response hash
+    assert.ok(fs.existsSync(modelPath + '.bak'), 'backup .bak before write');
     const rawNow = fs.readFileSync(modelPath, 'utf8');
-    assert.equal(sha256(rawNow), hash1, 'hash réponse = sha256 du model.json écrit');
-    assert.equal(JSON.parse(rawNow).tables.mi_test_core_t1.fields.id, 'bigserial', 'dialecte core conservé');
+    assert.equal(sha256(rawNow), hash1, 'response hash = sha256 of the written model.json');
+    assert.equal(JSON.parse(rawNow).tables.mi_test_core_t1.fields.id, 'bigserial', 'core dialect preserved');
   });
 
-  await ck('200 — alter additif (colonne area sur la table base existante)', async () => {
+  await ck('200 — additive alter (area column on the existing base table)', async () => {
     const r = await call({ ifMatch: `"${hash1}"`, body: { model: MODEL_V2_A } });
     assert.equal(r.status, 200, JSON.stringify(r));
     assert.deepEqual(r.body.contract.creates, []);
@@ -203,7 +203,7 @@ async function main() {
     assert.equal(sha256(fs.readFileSync(modelPath, 'utf8')), r.body.hash);
   });
 
-  await ck('200 — create de la 2e table (v3, fk vers table cœur)', async () => {
+  await ck('200 — create of the 2nd table (v3, fk to a core table)', async () => {
     const r = await call({ ifMatch: `"${hash1}"`, body: { model: MODEL_V3_A } });
     assert.equal(r.status, 200, JSON.stringify(r));
     assert.deepEqual(r.body.contract.creates, ['mi_test_core_t2']);
@@ -213,33 +213,33 @@ async function main() {
     assert.equal(fk.rows[0].target, 'app.mi_test_core_t1');
   });
 
-  await ck('idempotence — re-POST du même modèle avec le hash courant → 200, hash identique, aucun DDL', async () => {
+  await ck('idempotence — re-POST of the same model with the current hash → 200, identical hash, no DDL', async () => {
     const before = sha256(fs.readFileSync(modelPath, 'utf8'));
     const nContracts = (await q("SELECT count(*)::int AS n FROM dsp.contracts WHERE agreement_id LIKE 'agr-core-model-%'")).rows[0].n;
     const r = await call({ ifMatch: `"${hash1}"`, body: { model: MODEL_V3_A } });
     assert.equal(r.status, 200, JSON.stringify(r));
-    assert.equal(r.body.hash, before, 'model inchangé → hash identique');
+    assert.equal(r.body.hash, before, 'model unchanged → identical hash');
     assert.deepEqual(r.body.contract.creates, []); assert.deepEqual(r.body.contract.alters, []);
     assert.equal(sha256(fs.readFileSync(modelPath, 'utf8')), before);
-    assert.equal((await q("SELECT count(*)::int AS n FROM dsp.contracts WHERE agreement_id LIKE 'agr-core-model-%'")).rows[0].n, nContracts + 1, 'contrat republié à chaque POST (hash chain)');
+    assert.equal((await q("SELECT count(*)::int AS n FROM dsp.contracts WHERE agreement_id LIKE 'agr-core-model-%'")).rows[0].n, nContracts + 1, 'contract republished on every POST (hash chain)');
   });
 
-  await ck('409 après modification concurrente — If-Match de la génération précédente', async () => {
+  await ck('409 after a concurrent modification — If-Match of the previous generation', async () => {
     const stale = sha256(JSON.stringify(MODEL_V0, null, 1) + '\n');
     const r = await call({ ifMatch: `"${stale}"`, body: { model: MODEL_V3_A } });
     assert.equal(r.status, 409);
   });
 
-  await ck('transaction unique — create vers une table qui existe déjà hors modèle → 422, rollback complet', async () => {
+  await ck('single transaction — create towards a table that already exists outside the model → 422, full rollback', async () => {
     const collide = { tables: { ...MODEL_V3_A.tables, buildings: { pk: 'id', fields: { id: { type: 'bigint', serial: true }, name: { type: 'text' } } } } };
     const r = await call({ ifMatch: `"${hash1}"`, body: { model: collide } });
     assert.equal(r.status, 422); assert.equal(r.code, 'prefix_collision');
     const map = await q("SELECT count(*)::int AS n FROM dsp.asset_mapping WHERE container_uri='/buildings/'");
-    assert.equal(map.rows[0].n, 1, 'mapping buildings non touché (rollback)');
+    assert.equal(map.rows[0].n, 1, 'buildings mapping untouched (rollback)');
   });
 
-  // ---------- couche HTTP : mi-admin avec mock RED ----------
-  await ck('HTTP — mi-admin node (mock RED): 401 sans token, 403 alice, 405 GET admin, 409 If-Match faux, 200 admin', async () => {
+  // ---------- HTTP layer: mi-admin with mock RED ----------
+  await ck('HTTP — mi-admin node (mock RED): 401 without token, 403 alice, 405 GET admin, 409 wrong If-Match, 200 admin', async () => {
     let mw = null; const types = {};
     const RED = {
       nodes: {
@@ -250,12 +250,12 @@ async function main() {
     };
     require(path.join(__dirname, '..', 'nodes', 'mi-admin.js'))(RED);
     const Ctor = types['fap-ldp-mi-admin'];
-    assert.ok(Ctor, 'node enregistré');
+    assert.ok(Ctor, 'node registered');
     const node = new Ctor({
       baseIri: BASE, pgDsn: DSN, modelPath,
       devTokens: JSON.stringify({ 'tok-admin': ADMIN, 'tok-alice': ALICE })
     });
-    assert.ok(typeof mw === 'function', 'middleware http capturé à l instanciation');
+    assert.ok(typeof mw === 'function', 'http middleware captured at instantiation');
 
     function fakeReq({ method = 'GET', path: p = '/admin/model', headers = {}, body = {} }) {
       return { method, path: p, headers, body, on() {} };
@@ -283,7 +283,7 @@ async function main() {
     assert.equal(r.res.body['dspace:errorCode'], 'Unauthorized');
     assert.ok(r.res.headers['www-authenticate']);
 
-    r = await run(fakeReq({ headers: { authorization: 'Bearer tok-alice' } })); // GET → 403 (canal présent)
+    r = await run(fakeReq({ headers: { authorization: 'Bearer tok-alice' } })); // GET → 403 (channel present)
     assert.equal(r.res.statusCode, 403);
     assert.equal(r.res.body['dspace:errorCode'], 'Forbidden');
 
@@ -291,13 +291,13 @@ async function main() {
     assert.equal(r.res.statusCode, 405);
 
     r = await run(fakeReq({
-      method: 'POST', headers: { authorization: 'Bearer tok-admin', 'if-match': '"faux"', 'content-type': 'application/json' },
+      method: 'POST', headers: { authorization: 'Bearer tok-admin', 'if-match': '"bogus"', 'content-type': 'application/json' },
       body: { model: MODEL_V3_A }
     }));
     assert.equal(r.res.statusCode, 409);
     assert.equal(r.res.body['dspace:errorCode'], 'Conflict');
 
-    // 200 via HTTP (hash courant lu dans le fichier)
+    // 200 via HTTP (current hash read from the file)
     const cur = sha256(fs.readFileSync(modelPath, 'utf8'));
     r = await run(fakeReq({
       method: 'POST', headers: { authorization: 'Bearer tok-admin', 'if-match': `"${cur}"`, 'content-type': 'application/json' },
@@ -306,7 +306,7 @@ async function main() {
     assert.equal(r.res.statusCode, 200, JSON.stringify(r.res.body));
     assert.ok(r.res.body.hash && r.res.body.contract && r.res.body.contract.agreement_id);
     assert.equal(r.res.headers['etag'], `"${r.res.body.hash}"`);
-    // pas de secret en log : le body contient hash/contrat uniquement
+    // no secret in logs: the body contains only hash/contract
     assert.ok(!JSON.stringify(r.res.body).includes('tok-admin'));
 
     await node.pool.end().catch(() => {});

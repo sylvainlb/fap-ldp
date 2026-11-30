@@ -1,21 +1,21 @@
-// diff.js — ext/model-injection (E11 v1, canal POST /admin/model): PURE additive diff of the
+// diff.js — ext/model-injection (E11 v1, POST /admin/model channel): PURE additive diff of the
 // CORE model (config/model.json) + compilation of the core DDL. No I/O, no PG — node --test.
 //
 //   diffCoreModel(old, new)   → { creates, alters, refused }
-//       creates : table nouvelle        → CREATE TABLE app.<t>
-//       alters  : colonne nouvelle      → ALTER TABLE app.<t> ADD COLUMN IF NOT EXISTS …
-//       refused : suppression / modification (v1 additif-only → 422, jamais appliqué)
-//   compileCoreDdl(diff)      → { statements, creates, alters } — CREATE TABLE app.<t> avec la
-//       génération de colonnes factorisée de compileFragment (columnSql, noms nus, PAS store_*),
-//       triggers/RLS factorisés de core/nodes/lib/core-model.js (ex-model.js). Jamais de DROP
+//       creates : new table             → CREATE TABLE app.<t>
+//       alters  : new column            → ALTER TABLE app.<t> ADD COLUMN IF NOT EXISTS …
+//       refused : drop / modification (v1 additive-only → 422, never applied)
+//   compileCoreDdl(diff)      → { statements, creates, alters } — CREATE TABLE app.<t> with the
+//       column generation factored out of compileFragment (columnSql, bare names, NO store_*),
+//       triggers/RLS factored out of core/nodes/lib/core-model.js (ex-model.js). Never any DROP
 //       TABLE/COLUMN.
-//   mergeCoreModel(old, new, diff) → le model.json cœur cible (dialecte core,écriture atomique)
+//   mergeCoreModel(old, new, diff) → the target core model.json (core dialect, atomic write)
 //
-// `old` = model.json courant (dialecte core : champs en chaînes SQL-ish, ex. "text not null",
-// "bigint fk buildings(id)", "double precision") ; `new` = fragment annexe A (objets structurés)
-// reçu dans le body { model }. Les deux dialectes sont normalisés avant comparaison.
-// Validation du `new` : validateFragment de fragment.js, dialecte core (fk vers n'importe quelle
-// table cœur, clés de table core, quotas package relaxés).
+// `old` = current model.json (core dialect: SQL-ish string fields, e.g. "text not null",
+// "bigint fk buildings(id)", "double precision") ; `new` = annex A fragment (structured objects)
+// received in the body { model }. Both dialects are normalized before comparison.
+// Validation of `new`: validateFragment from fragment.js, core dialect (fk to any core
+// table, core table keys, relaxed package quotas).
 const {
   NAME_RE, FragmentError, quoteIdent, quoteLiteral, columnSql, validateFragment
 } = require('./fragment');
@@ -32,7 +32,7 @@ const coreModel = requireCore('lib/core-model.js');
 
 const PG_TYPE_STR = { text: 'text', bigint: 'bigint', numeric: 'numeric', boolean: 'boolean', timestamptz: 'timestamptz', jsonb: 'jsonb' };
 
-// SQL type (core dialect) → annexe A whitelisted type (same mapping as the editor whitelistType)
+// SQL type (core dialect) → annex A whitelisted type (same mapping as the editor whitelistType)
 function whitelistType(t) {
   t = String(t || '').toLowerCase();
   if (PG_TYPE_STR[t]) return t;
@@ -54,7 +54,7 @@ function normDefault(d) {
 }
 
 // core string def ("text default 'OPEN' check in ('OPEN','CLOSED')", "bigint fk users(id)",
-// "bigserial", "double precision", trailing comment) → structured field (annexe-A-shaped)
+// "bigserial", "double precision", trailing comment) → structured field (annex-A-shaped)
 function parseCoreField(def) {
   if (def && typeof def === 'object') return def;
   let d = String(def ?? '').trim();
@@ -112,10 +112,10 @@ function normalizeModel(model) {
   return { tables };
 }
 
-// ---------- diff (v1 additif-only) ----------
+// ---------- diff (v1 additive-only) ----------
 
 // diffCoreModel(old, new, rawBytes?) → { creates, alters, refused }
-//   throws FragmentError (→ 422) when `new` is not a valid annexe A fragment (core dialect).
+//   throws FragmentError (→ 422) when `new` is not a valid annex A fragment (core dialect).
 function diffCoreModel(oldModel, newModel, rawBytes) {
   validateFragment(newModel, rawBytes, { coreDialect: true }); // reuse of fragment.js validation
   const oldN = normalizeModel(oldModel);
@@ -144,12 +144,12 @@ function diffCoreModel(oldModel, newModel, rawBytes) {
   return { creates, alters, refused };
 }
 
-// ---------- DDL cœur ----------
+// ---------- core DDL ----------
 
 // compileCoreDdl(diff) → { statements, creates, alters }
-// creates : CREATE TABLE app.<t> (colonnes via columnSql de compileFragment, noms nus) +
-//           GRANT + triggers + RLS (core-model.js, ex model.js). Jamais de DROP TABLE/COLUMN.
-// alters  : ALTER TABLE app.<t> ADD COLUMN IF NOT EXISTS <col> (jamais de DROP).
+// creates : CREATE TABLE app.<t> (columns via columnSql from compileFragment, bare names) +
+//           GRANT + triggers + RLS (core-model.js, ex model.js). Never any DROP TABLE/COLUMN.
+// alters  : ALTER TABLE app.<t> ADD COLUMN IF NOT EXISTS <col> (never any DROP).
 function compileCoreDdl(diff) {
   const statements = [];
   const creates = [];
@@ -168,19 +168,19 @@ function compileCoreDdl(diff) {
   }
   const alters = [];
   for (const a of diff.alters || []) {
-    const col = columnSql(a.field, a.spec, null); // colonne ajoutée : jamais de PK ici
+    const col = columnSql(a.field, a.spec, null); // added column: never a PK here
     statements.push(`ALTER TABLE app.${quoteIdent(a.table)} ADD COLUMN IF NOT EXISTS ${col}`);
     alters.push({ table: a.table, field: a.field });
   }
-  // invariant v1 : aucun DROP de table/colonne ne peut sortir de ce compilateur
+  // invariant v1: no DROP of table/column can come out of this compiler
   for (const s of statements) {
     if (/^\s*DROP\s+(TABLE|COLUMN)\b/i.test(s))
-      throw new FragmentError('blacklisted_effect', 'DROP TABLE/COLUMN forbidden (v1 additif-only)');
+      throw new FragmentError('blacklisted_effect', 'DROP TABLE/COLUMN forbidden (v1 additive-only)');
   }
   return { statements, creates, alters };
 }
 
-// ---------- fusion → model.json cœur cible (dialecte core) ----------
+// ---------- merge → target core model.json (core dialect) ----------
 
 const SEM_KEYS = ['node_kind', 'lang', 'align', 'label_i18n', 'description_i18n'];
 const STRUCT_FIELD_KEYS = ['type', 'serial', 'not_null', 'unique', 'default', 'check_in', 'fk'];
@@ -224,15 +224,15 @@ function toCoreTableSpec(spec) {
   return out;
 }
 
-// mergeCoreModel(old, new, diff) → nouveau model.json (dialecte core) :
-// tables existantes conservées telles quelles + colonnes ajoutées + clés sémantiques (contrat
-// seul) rafraîchies ; tables nouvelles converties en dialecte core. Aucun champ supprimé.
+// mergeCoreModel(old, new, diff) → new model.json (core dialect):
+// existing tables kept as-is + added columns + semantic keys (contract
+// only) refreshed; new tables converted to the core dialect. No field removed.
 function mergeCoreModel(oldModel, newModel, diff) {
   const merged = { ...(oldModel || {}) };
   merged.tables = { ...((oldModel && oldModel.tables) || {}) };
   for (const c of diff.creates) merged.tables[c.table] = toCoreTableSpec(c.spec);
   for (const [t, nSpec] of Object.entries((newModel && newModel.tables) || {})) {
-    if (!merged.tables[t]) continue; // create déjà pris en compte
+    if (!merged.tables[t]) continue; // create already handled
     const tNew = { ...merged.tables[t] };
     for (const k of ['label_i18n', 'align_class', 'contract_exclude', 'internal'])
       if (nSpec[k] !== undefined) tNew[k] = nSpec[k];
@@ -243,7 +243,7 @@ function mergeCoreModel(oldModel, newModel, diff) {
     }
     for (const [f, nfd] of Object.entries(nSpec.fields || {})) {
       if (!tNew.fields[f] || typeof nfd !== 'object') continue;
-      if (!SEM_KEYS.some(k => nfd[k] !== undefined)) continue; // champ inchangé → on garde la déf old
+      if (!SEM_KEYS.some(k => nfd[k] !== undefined)) continue; // unchanged field → keep the old def
       tNew.fields[f] = toCoreField({ ...parseCoreField(tNew.fields[f]), ...pickSem(nfd) });
     }
     merged.tables[t] = tNew;

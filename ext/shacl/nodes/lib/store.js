@@ -101,7 +101,7 @@ function createStore({ pool, modelPath }) {
     };
   }
 
-  async function index(baseIri) {
+  async function index(baseIri, claims) {
     const pub = await publishedMaps();
     const core = loadCoreModel();
     const sources = [indexEntry({
@@ -118,7 +118,51 @@ function createStore({ pool, modelPath }) {
         tables: p.state === 'revoked' ? [] : tablesFromFragment(p.model_fragment, p.slug, baseIri, pub.pkgs.get(p.slug) || new Set(), `pkg:${p.slug}:${p.fragment_hash}:reg`)
       }, baseIri));
     }
+    // rev 4.32 (api v1.4): per-caller rights on each table's container — mapped as COPIES so the
+    // fragment cache stays caller-agnostic (rights are never cached)
+    if (claims) {
+      const byKey = await computeRights(sources, baseIri, claims);
+      for (const s of sources) {
+        s.tables = s.tables.map((t) => ({ ...t, rights: byKey.get(containerKey(s, t, baseIri)) || { read: false, write: false } }));
+      }
+    }
     return { sources };
+  }
+
+  function containerKey(s, t, baseIri) {
+    return s.kind === 'core' ? `${baseIri}${t.table}/` : `${baseIri}apps/${s.slug}/${t.table}/`;
+  }
+
+  // rev 4.32 — rights: { read, write } computed FOR THE CALLER via auth.can in the request
+  // context (session settings app.base_iri/app.webid/app.role, same pattern as the core PDP).
+  // Container IRI by convention: core /<table>/, package /apps/<slug>/<table>/. Two booleans
+  // only: no ACL detail, no credential — the authorization decision stays 100% server-side
+  // (the client never reads .acl).
+  async function computeRights(sources, baseIri, claims) {
+    const containers = [];
+    for (const s of sources) for (const t of s.tables) containers.push(containerKey(s, t, baseIri));
+    const byKey = new Map();
+    if (!containers.length) return byKey;
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.base_iri', $1, true)", [baseIri]);
+      const webid = claims.webid || claims.did;
+      if (webid) await client.query("SELECT set_config('app.webid', $1, true)", [webid]);
+      if (claims.role) await client.query("SELECT set_config('app.role', $1, true)", [claims.role]);
+      const r = await client.query(
+        `SELECT u.iri, auth.can(u.iri, 'read') AS read, auth.can(u.iri, 'write') AS write
+         FROM unnest($1::text[]) AS u(iri)`,
+        [containers]);
+      await client.query('COMMIT');
+      for (const row of r.rows) byKey.set(row.iri, { read: !!row.read, write: !!row.write });
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw e;
+    } finally {
+      client.release();
+    }
+    return byKey;
   }
 
   // Object registry (workstream 3 rev 8): ALL tables of the model — published or not —

@@ -5,12 +5,12 @@
 //   handleAdminModel({ pool, modelPath, baseIri, claims, method, ifMatch, body })
 //     → { status: 200, body: { hash, contract } } | { status, code, message }
 //
-// Flow (invariants v1): admin only · If-Match obligatoire (sha256 of the raw model.json, the
-// same hash GET /fragment serves) · validate (422) · diff additif-only (422 si refused) ·
+// Flow (invariants v1): admin only · If-Match required (sha256 of the raw model.json, the
+// same hash GET /fragment serves) · validate (422) · additive-only diff (422 if refused) ·
 // ONE PG transaction (advisory lock + DDL + asset_mapping + ACL + signed contract in
-// dsp.contracts + audit — jamais de DDL partiel) · hot-reload (global.__fapShaclStore.reloadCore() + pg_notify
-// Ordre v1.1: écriture atomique de model.json D'ABORD (.bak, tmp + rename) — si la transaction PG
-// échoue, le fichier est restauré depuis .bak (jamais de drift fichier/DB).
+// dsp.contracts + audit — never any partial DDL) · hot-reload (global.__fapShaclStore.reloadCore() + pg_notify
+// v1.1 order: atomic write of model.json FIRST (.bak, tmp + rename) — if the PG transaction
+// fails, the file is restored from .bak (never any file/DB drift).
 // fap_core_model) → 200. No secret (token, password) is ever logged — only hashes and counts.
 const fs = require('fs');
 const path = require('path');
@@ -79,9 +79,9 @@ async function handleAdminModel(opts) {
 
   const model = body && body.model;
   if (!model || typeof model !== 'object' || Array.isArray(model))
-    return err(422, 'schema_violation', 'body must be { "model": <fragment annexe A> }');
+    return err(422, 'schema_violation', 'body must be { "model": <annex A fragment> }');
 
-  // ---- read cœur + hash (same raw sha256 as GET /fragment / store.loadCoreModel) ----
+  // ---- read core + hash (same raw sha256 as GET /fragment / store.loadCoreModel) ----
   let raw;
   try { raw = fs.readFileSync(modelPath, 'utf8'); }
   catch (e) { throw new Error(`core model not readable at ${modelPath}: ${e.message}`); }
@@ -93,7 +93,7 @@ async function handleAdminModel(opts) {
   if (want !== '*' && want !== currentHash)
     return err(409, 'Conflict', 'If-Match stale: the core model changed on the server since it was read (reload, GET /fragment)');
 
-  // ---- validate (422) + diff additif-only (422 si refused) ----
+  // ---- validate (422) + additive-only diff (422 if refused) ----
   const rawBytes = Buffer.byteLength(JSON.stringify(model), 'utf8');
   let diff;
   try {
@@ -106,7 +106,7 @@ async function handleAdminModel(opts) {
     const r = diff.refused[0];
     const what = r.field ? `${r.table}.${r.field}` : (r.key ? `${r.table}.${r.key}` : r.table);
     return err(422, 'non_additive',
-      `v1 additif-only: ${r.reason} on ${what} (${diff.refused.length} refused change(s)) — drop/rename/change-type are out of scope v1`);
+      `v1 additive-only: ${r.reason} on ${what} (${diff.refused.length} refused change(s)) — drop/rename/change-type are out of scope v1`);
   }
 
   // ---- merged core model (core dialect) + new hash ----
@@ -145,7 +145,7 @@ async function handleAdminModel(opts) {
       await client.query('ALTER DEFAULT PRIVILEGES IN SCHEMA app GRANT USAGE, SELECT ON SEQUENCES TO app');
       const ddl = compileCoreDdl(diff);
       for (const s of ddl.statements) await client.query(s);
-      // mapping + initial ACLs (façon 102_acl_init.sql) of the NEW tables only
+      // mapping + initial ACLs (same as 102_acl_init.sql) of the NEW tables only
       for (const c of ddl.creates) {
         await coreLib.registerMapping(client, c.table,
           { ...(model.tables[c.table] || {}), pk: (model.tables[c.table] || {}).pk }, base, merged);
@@ -178,7 +178,7 @@ async function handleAdminModel(opts) {
     await client.query('COMMIT');
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
-    // v1.1: rollback fichier aussi — the model.json on disk stays at the pre-request state
+    // v1.1: file rollback too — the model.json on disk stays at the pre-request state
     try { if (written && written.backup) fs.copyFileSync(written.backup, modelPath); } catch {}
     if (e instanceof FragmentError) return err(422, e.code, e.message);
     if (e instanceof HttpError) return err(e.status, e.code, e.message);

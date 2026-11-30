@@ -16,7 +16,7 @@ const TABLE_KEYS = new Set(['pk', 'owner', 'published', 'tombstone', 'outbox', '
 const FIELD_KEYS = new Set(['type', 'serial', 'not_null', 'unique', 'default', 'check_in', 'fk',
   // v0.4: semantic profile keys, consumed by ext/shacl only
   'node_kind', 'lang', 'align', 'label_i18n',
-  // v0.6 (app-shape-editor rev 4.13, annexe A): display-only description, consumed by the model registry UI
+  // v0.6 (app-shape-editor rev 4.13, annex A): display-only description, consumed by the model registry UI
   'description_i18n']);
 const ROOT_KEYS = new Set(['tables', 'supersedes']); // v0.4: supersedes (R1.6) = "<slug>@<version>"
 // v1 coreDialect (POST /admin/model): the core model.json carries its own root metadata keys
@@ -64,7 +64,7 @@ function validateLabelI18n(v, where, key = 'label_i18n') {
 // opts.coreDialect (v1, POST /admin/model): the CORE model.json dialect — fk towards any core
 // table (not only users), core table keys (parent/parent_fk/container_name/unique/internal),
 // pk ≠ "id" allowed on internal tables, and the per-PACKAGE quotas (§4.5) relaxed (the core
-// model is not a package). Everything else stays strict annexe A.
+// model is not a package). Everything else stays strict annex A.
 const CORE_TABLE_KEYS = new Set([...TABLE_KEYS, 'parent', 'parent_fk', 'container_name', 'unique', 'internal', '$comment']);
 
 function validateFragment(fragment, rawBytes, opts = {}) {
@@ -182,7 +182,7 @@ function validateFragment(fragment, rawBytes, opts = {}) {
       if (f.align !== undefined && (typeof f.align !== 'string' || !IRI_RE.test(f.align)))
         throw new FragmentError('schema_violation', `field ${tName}.${fName}: align must be an IRI (or prefixed form)`);
       if (f.label_i18n !== undefined) validateLabelI18n(f.label_i18n, `field ${tName}.${fName}`);
-      // v0.6: description_i18n follows the exact same locales rules as label_i18n (annexe A v0.6)
+      // v0.6: description_i18n follows the exact same locales rules as label_i18n (annex A v0.6)
       if (f.description_i18n !== undefined) validateLabelI18n(f.description_i18n, `field ${tName}.${fName}`, 'description_i18n');
     }
 

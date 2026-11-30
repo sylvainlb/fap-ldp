@@ -31,6 +31,43 @@ const PKG_FRAGMENT = {
 };
 
 // fake pool: dsp.asset_mapping (core: buildings+tickets published, users not) + app.app_packages (fleet)
+const PUBLISHED_CONTAINERS = new Set(['/buildings/', '/tickets/', '/apps/fleet/vehicles/']); // relative paths
+
+// rev 4.32: fake auth.can driven by the session settings (app.webid/app.role), mirroring the
+// core PDP semantics — admin: all; technician: read on published, write only on /tickets/;
+// anyone else (foaf:Agent): read on published containers only.
+function fakeAuthCan(settings, iri, mode) {
+  const rel = iri.startsWith(BASE) ? '/' + iri.slice(BASE.length) : iri;
+  if (settings['app.role'] === 'admin') return true;
+  if (settings['app.role'] === 'technician') {
+    if (mode === 'read') return rel === '/tickets/' || PUBLISHED_CONTAINERS.has(rel);
+    if (mode === 'write') return rel === '/tickets/';
+    return false;
+  }
+  if (mode === 'read') return PUBLISHED_CONTAINERS.has(rel);
+  return false;
+}
+
+function fakeClient() {
+  const settings = {};
+  return {
+    async query(sql, params) {
+      if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rows: [] };
+      const m = String(sql).match(/set_config\('([^']+)', \$1/);
+      if (m) { settings[m[1]] = params[0]; return { rows: [{ set_config: '' }] }; }
+      if (sql.includes('auth.can')) {
+        return {
+          rows: params[0].map((iri) => ({
+            iri, read: fakeAuthCan(settings, iri, 'read'), write: fakeAuthCan(settings, iri, 'write')
+          }))
+        };
+      }
+      throw new Error('unexpected client query: ' + sql);
+    },
+    release() {},
+  };
+}
+
 const pool = {
   async query(sql, params) {
     if (sql.includes('dsp.asset_mapping')) {
@@ -50,6 +87,7 @@ const pool = {
     }
     throw new Error('unexpected query: ' + sql);
   },
+  async connect() { return fakeClient(); }, // rev 4.32: rights computation borrows a client
 };
 
 const store = createStore({ pool, modelPath: MODEL_PATH });
@@ -123,4 +161,39 @@ test('rev 4.5 — tables[] carries the internal flag (system tables of the serve
   // package side: no internal key → false
   const pkg = idx.sources.find((s) => s.slug === 'fleet');
   assert.equal(pkg.tables[0].internal, false);
+});
+
+test('rev 4.32 (api v1.4) — tables[] carries rights { read, write } computed FOR THE CALLER via auth.can', async () => {
+  // admin → write:true everywhere (even on the unpublished users container)
+  const admin = await store.index(BASE, { webid: 'https://pod.example/users/1', role: 'admin' });
+  const coreAdmin = admin.sources.find((s) => s.kind === 'core');
+  for (const t of coreAdmin.tables) {
+    assert.deepEqual(t.rights, { read: true, write: true }, `admin: read+write on ${t.table}`);
+  }
+  const pkgAdmin = admin.sources.find((s) => s.slug === 'fleet');
+  assert.deepEqual(pkgAdmin.tables[0].rights, { read: true, write: true }, 'admin: write on package container');
+
+  // technician → write:false outside its ACL (only /tickets/ writable), read on published
+  const tech = await store.index(BASE, { webid: 'https://pod.example/users/2', role: 'technician' });
+  const tc = Object.fromEntries(tech.sources.find((s) => s.kind === 'core').tables.map((t) => [t.table, t.rights]));
+  assert.deepEqual(tc.buildings, { read: true, write: false });
+  assert.deepEqual(tc.tickets, { read: true, write: true });
+  assert.deepEqual(tc.users, { read: false, write: false }, 'unpublished container: no access for technician');
+  const tp = tech.sources.find((s) => s.slug === 'fleet').tables[0];
+  assert.deepEqual(tp.rights, { read: true, write: false }, 'published package container: read yes, write no');
+
+  // foaf:Agent (anyone) → read only on public (published) containers
+  const agent = await store.index(BASE, { webid: 'foaf:Agent' });
+  const ac = Object.fromEntries(agent.sources.find((s) => s.kind === 'core').tables.map((t) => [t.table, t.rights]));
+  assert.deepEqual(ac.buildings, { read: true, write: false }, 'foaf:Agent: read on public container');
+  assert.deepEqual(ac.users, { read: false, write: false }, 'foaf:Agent: no read on unpublished container');
+  const ap = agent.sources.find((s) => s.slug === 'fleet').tables[0];
+  assert.deepEqual(ap.rights, { read: true, write: false });
+
+  // container IRIs follow the convention: core /<table>/, package /apps/<slug>/<table>/
+  // (checked indirectly through the ACL above — /apps/fleet/vehicles/ is published)
+
+  // backward compat: no claims → no rights key (callers that don't pass claims are unchanged)
+  const anon = await store.index(BASE);
+  assert.equal(anon.sources[0].tables[0].rights, undefined, 'no claims → no rights computed');
 });

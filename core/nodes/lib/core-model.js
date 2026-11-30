@@ -1,7 +1,7 @@
 // core-model.js — builders of the CORE business-model DDL, extracted from nodes/model.js so
 // that ext/model-injection (POST /admin/model, hot additive patch of the core model) reuses the
 // EXACT same conventions at runtime: app.<table> (bare names), base triggers, FORCE RLS via
-// auth.can(), dsp.asset_mapping, initial ACLs (façon sql/102_acl_init.sql of the deployments).
+// auth.can(), dsp.asset_mapping, initial ACLs (same as sql/102_acl_init.sql of the deployments).
 // Pure statement builders (no I/O) + registerMapping (parameterized executor).
 // All identifiers go through quoteIdent(); literals through quoteLiteral() → no SQL injection.
 function quoteIdent(name) { return '"' + String(name).replace(/"/g, '""') + '"'; }
@@ -12,7 +12,7 @@ function quoteLiteral(v) { return "'" + String(v).replace(/'/g, "''") + "'"; }
 // "text (comment)" → "text"; anything else passes through as-is.
 function fieldToSql(name, def) {
   if (def && typeof def === 'object') {
-    // structured (annexe A) field — same generation as ext/model-injection fragment.js columnSql
+    // structured (annex A) field — same generation as ext/model-injection fragment.js columnSql
     const PG_TYPES = { text: 'text', bigint: 'bigint', numeric: 'numeric', boolean: 'boolean', timestamptz: 'timestamptz', jsonb: 'jsonb' };
     let d = def.serial ? 'bigserial' : (PG_TYPES[def.type] || def.type);
     if (def.not_null) d += ' NOT NULL';
@@ -129,7 +129,7 @@ async function registerMapping(client, table, spec, baseIri, model) {
     [iri.container, iri.container, table, iri.pattern, !!spec.published]);
 }
 
-// initial ACLs of a NEW core table, façon deployments' 102_acl_init.sql (INSERT … SELECT …
+// initial ACLs of a NEW core table, same as deployments' 102_acl_init.sql (INSERT … SELECT …
 // WHERE NOT EXISTS, inherited on the container): admin full control; published → foaf:Agent read.
 function aclRows(baseIri, table, spec) {
   const base = String(baseIri || 'http://localhost:1880/').replace(/\/?$/, '/');
